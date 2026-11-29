@@ -146,7 +146,8 @@ def main():
                 if cfg["engine"] == "kokoro" and g not in cfg["voices"]: continue
                 if cfg["engine"] == "piper-check": continue
                 if g in mf.get(pid, {}).get(lang, {}): continue  # already made
-                txt = parts if lang == src else translate(parts, lang, cfg)
+                try: txt = parts if lang == src else translate(parts, lang, cfg)
+                except Exception as e: print(f"TRANSLATE FAILED {pid} {lang}: {str(e)[:200]}"); break
                 with tempfile.TemporaryDirectory() as d:
                     wav, out = os.path.join(d, "a.wav"), os.path.join(d, "a.mp3")
                     try: speak(txt, lang, cfg, g, wav); mp3(wav, out)
