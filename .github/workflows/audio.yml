@@ -1,0 +1,24 @@
+name: Make audio
+on:
+  workflow_dispatch:
+    inputs:
+      langs: {description: "Language codes", default: "en,hi,fr,zh"}
+      limit: {description: "Number of latest stories", default: "3"}
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+      - run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install kokoro soundfile numpy transformers sentencepiece sacremoses
+          pip install git+https://github.com/huggingface/parler-tts.git git+https://github.com/VarunGumma/IndicTransToolkit.git
+      - run: python pipeline.py --langs "${{ inputs.langs }}" --limit "${{ inputs.limit }}"
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with: {name: audio, path: audio_out}
