@@ -153,6 +153,7 @@ def main():
                     try: speak(txt, lang, cfg, g, wav); mp3(wav, out)
                     except Exception as e: print(f"FAILED {pid} {lang}/{g}: {e}"); continue
                     name = f"{pid}-{lang}-{g}.mp3"
+                    import shutil; shutil.copy(out, os.path.join(OUT, name))
                     mf.setdefault(pid, {}).setdefault(lang, {})[g] = dict(url=upload(out, name), bytes=os.path.getsize(out))
                 print("made", pid, lang, g)
     json.dump(mf, open(mf_path, "w"), ensure_ascii=False, indent=1)
