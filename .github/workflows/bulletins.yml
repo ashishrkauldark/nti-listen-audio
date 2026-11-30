@@ -6,7 +6,7 @@ on:
     inputs:
       langs:
         description: Language codes
-        default: "en"
+        default: "en,hi"
       per:
         description: Stories per bulletin
         default: "5"
@@ -30,6 +30,8 @@ jobs:
       - run: |
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install kokoro soundfile numpy transformers sentencepiece sacremoses
+          pip install git+https://github.com/VarunGumma/IndicTransToolkit.git || echo "IndicTransToolkit not installed"
+          pip install git+https://github.com/huggingface/parler-tts.git || echo "parler-tts not installed"
       - uses: actions/cache@v4
         with:
           path: |
@@ -37,7 +39,7 @@ jobs:
             ~/.cache/huggingface
           key: nti-${{ github.run_id }}
           restore-keys: nti-
-      - run: python bulletins.py --langs "${{ inputs.langs || 'en' }}" --per "${{ inputs.per || '5' }}" --out site
+      - run: python bulletins.py --langs "${{ inputs.langs || 'en,hi' }}" --per "${{ inputs.per || '5' }}" --out site
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
       - uses: actions/upload-pages-artifact@v3
