@@ -6,7 +6,7 @@ on:
     inputs:
       langs:
         description: Language codes
-        default: "en,hi"
+        default: "en,hi,mr,ta"
       per:
         description: Stories per bulletin
         default: "5"
