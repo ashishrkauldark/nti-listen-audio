@@ -39,7 +39,7 @@ jobs:
             ~/.cache/huggingface
           key: nti-${{ github.run_id }}
           restore-keys: nti-
-      - run: python bulletins.py --langs "${{ inputs.langs || 'en,hi' }}" --per "${{ inputs.per || '5' }}" --out site
+      - run: python bulletins.py --langs "${{ inputs.langs || 'en,hi,mr,ta' }}" --per "${{ inputs.per || '5' }}" --out site
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
       - uses: actions/upload-pages-artifact@v3
