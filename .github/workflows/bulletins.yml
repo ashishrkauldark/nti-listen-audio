@@ -36,6 +36,7 @@ jobs:
           pip install git+https://github.com/VarunGumma/IndicTransToolkit.git || echo "IndicTransToolkit not installed"
           pip install git+https://github.com/huggingface/parler-tts.git || echo "parler-tts not installed"
           pip install --force-reinstall --no-deps torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -U "protobuf>=5.26"
       - uses: actions/cache@v4
         with:
           path: |
