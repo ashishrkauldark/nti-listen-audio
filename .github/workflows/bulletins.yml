@@ -10,6 +10,100 @@ on:
       per:
         description: Stories per bulletin
         default: "5"
+      only_preflight:
+        description: "Type true to only run the diagnostic check (nothing is published)"
+        default: "false"
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+      - run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install kokoro soundfile numpy transformers sentencepiece sacremoses
+          pip install git+https://github.com/VarunGumma/IndicTransToolkit.git || echo "IndicTransToolkit not installed"
+          pip install git+https://github.com/huggingface/parler-tts.git || echo "parler-tts not installed"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            story_cache
+            ~/.cache/huggingface
+          key: nti-${{ github.run_id }}
+          restore-keys: nti-
+      - name: Preflight check (written to the run summary)
+        continue-on-error: true
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - > pre.txt 2>&1 <<'PY'
+          import os, traceback
+          for mod in ["torch", "transformers", "IndicTransToolkit.processor", "parler_tts", "kokoro"]:
+              try:
+                  __import__(mod); print("OK  ", mod)
+              except Exception as e:
+                  print("FAIL", mod, repr(e)[:300])
+          print("HF token present:", bool(os.environ.get("HF_TOKEN")))
+          import pipeline as P
+          try:
+              print("TRANSLATE OK:", P.indictrans2(["The government announced a new policy today."], "mar_Deva"))
+          except Exception:
+              print("TRANSLATE FAIL:", traceback.format_exc()[-900:])
+          try:
+              P._parler(); print("PARLER LOAD OK")
+          except Exception:
+              print("PARLER FAIL:", traceback.format_exc()[-900:])
+          PY
+          { echo '### Preflight'; echo '~~~'; cat pre.txt; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Build bulletins
+        if: ${{ inputs.only_preflight != 'true' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -o pipefail
+          python bulletins.py --langs "${{ inputs.langs || 'en,hi,mr,ta' }}" --per "${{ inputs.per || '5' }}" --out site 2>&1 | tee run.log
+        continue-on-error: false
+      - name: Failure digest (written to the run summary)
+        if: always() && inputs.only_preflight != 'true'
+        run: |
+          { echo '### Build problems'; echo '~~~'; grep -E "FAILED|failed|Traceback|Error" run.log | cut -c1-300 | head -40; echo '~~~'; } >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-pages-artifact@v3
+        if: ${{ inputs.only_preflight != 'true' }}
+        with:
+          path: site
+  deploy:
+    needs: build
+    if: ${{ inputs.only_preflight != 'true' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
+name: Make bulletins
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      langs:
+        description: Language codes
+        default: "en,hi,mr,ta"
+      per:
+        description: Stories per bulletin
+        default: "5"
 permissions:
   contents: read
   pages: write
