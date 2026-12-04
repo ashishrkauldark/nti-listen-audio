@@ -47,6 +47,8 @@ def dur(path):
 def silence(path, s=0.4):
     run("ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", str(s), path)
 
+DEADLINE = [None]
+
 def story_wav(post, lang, voice, cfg, src, cache):
     pid = str(post["id"])
     title = P.clean(post["title"]["rendered"])
@@ -54,6 +56,7 @@ def story_wav(post, lang, voice, cfg, src, cache):
     key = hashlib.sha1((title + body).encode()).hexdigest()[:10]
     out = os.path.join(cache, f"{pid}-{lang}-{voice}-{key}.mp3")
     if os.path.exists(out): return out, title
+    if DEADLINE[0] and time.time() > DEADLINE[0]: raise TimeoutError("time budget used")
     parts = P.chunks(title + ". " + body)
     txt = parts if lang == src else P.translate(parts, lang, cfg)
     with tempfile.TemporaryDirectory() as d:
@@ -68,10 +71,12 @@ def bump(name):
 
 def build(sec, lang, voice, posts, src, cfg, out_dir, cache):
     stories = []
+    short = False
     for post in posts:
         try: stories.append((post,) + story_wav(post, lang, voice, cfg, src, cache))
+        except TimeoutError: short = True; break
         except Exception as e: print(f"  story {post['id']} {lang}/{voice} failed: {str(e)[:160]}")
-    if not stories: return None
+    if not stories or short: return None
     with tempfile.TemporaryDirectory() as d:
         seg, chapters, t = [], [], 0.0
         sil = os.path.join(d, "sil.wav"); silence(sil)
@@ -112,18 +117,22 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("--langs", default="en"); a.add_argument("--voices", default="f,m")
     a.add_argument("--sections", default=",".join(SECTIONS)); a.add_argument("--per", type=int, default=5)
-    a.add_argument("--out", default="site"); a.add_argument("--cache", default="story_cache"); a.add_argument("--posts-file")
+    a.add_argument("--out", default="site"); a.add_argument("--cache", default="story_cache"); a.add_argument("--posts-file"); a.add_argument("--budget", type=int, default=0)
     a = a.parse_args()
     os.makedirs(a.cache, exist_ok=True)
+    if a.budget: DEADLINE[0] = time.time() + a.budget * 60
     fake = json.load(open(a.posts_file)) if a.posts_file else None
     man = dict(generated=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), site=SITE, bulletins={})
+    secs = {}
     for sec in a.sections.split(","):
         cat, src = SECTIONS[sec]
         posts = (fake or {}).get(sec) if fake else fetch(cat, a.per)
         if not posts: print("no stories for", sec); continue
-        for lang in a.langs.split(","):
-            cfg = P.L.get(lang)
-            if not cfg or cfg["engine"] == "piper-check": continue
+        secs[sec] = (src, posts)
+    for lang in a.langs.split(","):
+        cfg = P.L.get(lang)
+        if not cfg or cfg["engine"] == "piper-check": continue
+        for sec, (src, posts) in secs.items():
             if src != "en" and lang != src: continue       # non-English section: its own language only
             for v in a.voices.split(","):
                 if cfg["engine"] == "kokoro" and v not in cfg["voices"]: continue
@@ -133,6 +142,19 @@ def main():
                 except Exception as e:
                     print("FAILED", sec, lang, v, str(e)[:200]); continue
                 if r: man["bulletins"].setdefault(sec, {}).setdefault(lang, {})[v] = r
+    if not a.posts_file:
+        try:   # keep the last good bulletin for anything not rebuilt in this run
+            prev = json.load(urllib.request.urlopen(BASE + "/manifest.json", timeout=60))
+            for sec, ls in prev.get("bulletins", {}).items():
+                for lang, vs in ls.items():
+                    for v, r in vs.items():
+                        if v in man["bulletins"].get(sec, {}).get(lang, {}): continue
+                        dst = os.path.join(a.out, "bulletins", os.path.basename(r["url"]))
+                        os.makedirs(os.path.dirname(dst), exist_ok=True)
+                        urllib.request.urlretrieve(r["url"], dst)
+                        man["bulletins"].setdefault(sec, {}).setdefault(lang, {})[v] = r
+                        print("kept previous", os.path.basename(dst))
+        except Exception as ex: print("keep-previous skipped:", str(ex)[:120])
     os.makedirs(a.out, exist_ok=True)
     json.dump(man, open(os.path.join(a.out, "manifest.json"), "w"), ensure_ascii=False, indent=1)
     open(os.path.join(a.out, "index.html"), "w").write("<!doctype html><title>NTI Listen audio</title><p>Audio files for newstrustindia.com Listen.")
